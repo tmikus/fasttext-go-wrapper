@@ -5,6 +5,7 @@
 
 #include <unistd.h>
 #include <iostream>
+#include <memory>
 #include <istream>
 #include <sstream>
 #include <vector>
@@ -15,26 +16,30 @@
 
 extern "C" {
 
-    fasttext::FastText ft_model;
-    bool ft_initialized = false;
+    std::unique_ptr<fasttext::FastText> ft_model;
 
     bool ft_has_newline(std::string str) {
         return (0 == str.compare(str.length() - 1, 1, "\n"));
     };
 
     int ft_load_model(const char *path) {
-        if (!ft_initialized) {
+        if (!ft_model) {
             if(access(path, F_OK) != 0) {
                 return -1;
             }
-            ft_model.loadModel(std::string(path));
-            ft_initialized = true;
+            std::unique_ptr<fasttext::FastText> model(new fasttext::FastText());
+            model->loadModel(std::string(path));
+            ft_model.swap(model);
         }
         return 0;
     }
 
     go_fast_text_pair_t* ft_predict(const char *query_in, int k, float threshold, int* result_length)
     {
+        if (!ft_model) {
+            *result_length = 0;
+            return nullptr;
+        }
         std::string query(query_in);
 
         if (!ft_has_newline(query)) {
@@ -46,7 +51,7 @@ extern "C" {
 
         std::vector<std::pair<fasttext::real, std::string>> predictions;
 
-        ft_model.predictLine(in, predictions, k, threshold);
+        ft_model->predictLine(in, predictions, k, threshold);
 
         int result_size = predictions.size();
 
@@ -65,22 +70,25 @@ extern "C" {
 
     int ft_get_vector_dimension()
     {
-        if(!ft_initialized) {
+        if(!ft_model) {
             return -1;
         }
-        return ft_model.getDimension();
+        return ft_model->getDimension();
     }
 
     int ft_get_sentence_vector(const char* query_in, float* vector_out, int vector_size)
     {
+        if (!ft_model) {
+            return -1;
+        }
         std::string query(query_in);
         if(!ft_has_newline(query)) {
             query.append("\n");
         }
         std::istringstream inquery(query);
         std::istream &in = inquery;
-        fasttext::Vector svec(ft_model.getDimension());
-        ft_model.getSentenceVector(in, svec);
+        fasttext::Vector svec(ft_model->getDimension());
+        ft_model->getSentenceVector(in, svec);
         if(svec.size() != vector_size) {
             return -1;
         }
@@ -90,12 +98,10 @@ extern "C" {
 
     int ft_save_model(const char* filename)
     {
-        if (!ft_initialized) {
-            if (access(filename, W_OK) != 0) {
-                return -1;
-            }
+        if (!ft_model) {
+            return -1;
         }
-        ft_model.saveModel(std::string(filename));
+        ft_model->saveModel(std::string(filename));
         return 0;
     }
 
@@ -175,8 +181,7 @@ extern "C" {
 
     int ft_delete()
     {
-        delete &ft_model;
-        ft_initialized = false;
+        ft_model.reset();
         return 0;
     }
 

@@ -74,6 +74,9 @@ func (m *Model) GetDimension() (int, error) {
 }
 
 func (m *Model) Predict(text string, k int, threshold float32) []Prediction {
+	if !m.isInitialized {
+		return nil
+	}
 	textChar := C.CString(text)
 	defer C.free(unsafe.Pointer(textChar))
 
@@ -83,6 +86,9 @@ func (m *Model) Predict(text string, k int, threshold float32) []Prediction {
 	)
 
 	cPredictionsPtr = C.ft_predict(textChar, C.int(k), C.float(threshold), &cPredictionsLen)
+	if cPredictionsPtr == nil {
+		return nil
+	}
 	predictionsLen := int(cPredictionsLen)
 	defer C.free_go_fast_text_pair_t(cPredictionsPtr, cPredictionsLen)
 
@@ -148,6 +154,7 @@ func (m *Model) Delete() error {
 	if status != 0 {
 		return fmt.Errorf("error while deleting fasttext model")
 	}
+	m.isInitialized = false
 	return nil
 }
 
